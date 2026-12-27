@@ -1,0 +1,88 @@
+name: Pi Roam stable
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 7 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: pi-roam-bin
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read official stable manifest
+        run: |
+          python3 update.py
+          mkdir stage
+          cp PKGBUILD LICENSE stage/
+      - name: Check and build on Arch
+        run: |
+          docker run --rm -v "$PWD/stage:/pkg" -w /pkg archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed base-devel
+            useradd -m -U builder
+            chown builder:builder /pkg
+            runuser -u builder -- makepkg --printsrcinfo > .SRCINFO
+            runuser -u builder -- makepkg --noconfirm
+            source PKGBUILD
+            root=pkg/pi-roam-bin/opt/pi-roam
+            test "$(runuser -u builder -- "$root/bin/pi-roam" --version)" = "${pkgver%.r*}"
+            runuser -u builder -- "$root/node/bin/esbuild" --version
+            runuser -u builder -- "$root/pi-env/pi-env-linux-x64/pi-env" --version
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aur
+          include-hidden-files: true
+          path: |
+            stage/PKGBUILD
+            stage/.SRCINFO
+            stage/LICENSE
+      - name: Update AUR when configured
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$AUR_SSH_PRIVATE_KEY" ]]; then
+            echo "No AUR key configured. Build only."
+            exit 0
+          fi
+          key="$RUNNER_TEMP/aur-key"
+          known="$RUNNER_TEMP/pi-roam-bin-aur-known-hosts"
+          trap 'rm -f "$key" "$known"' EXIT
+          umask 077
+          printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$key"
+          chmod 600 "$key"
+          ssh-keyscan -4 -t ed25519 aur.archlinux.org 2>/dev/null > "$known"
+          fingerprint="$(ssh-keygen -lf "$known" -E sha256 | awk 'NR == 1 {print $2}')"
+          [[ "$fingerprint" == 'SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4' ]] || {
+            echo 'Unexpected AUR SSH host fingerprint' >&2
+            exit 1
+          }
+          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i $key -o UserKnownHostsFile=$known -o IdentitiesOnly=yes"
+          git clone ssh://aur@aur.archlinux.org/pi-roam-bin.git aur
+          if git -C aur rev-parse --verify HEAD >/dev/null 2>&1; then
+            test -f aur/.SRCINFO
+            grep -qx '# Maintainer: riccardomarotti' aur/PKGBUILD
+            read_version() {
+              awk '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} END{print v "-" r}' "$1/.SRCINFO"
+            }
+            previous=$(read_version aur)
+            current=$(read_version stage)
+            if [[ "$previous" == "$current" ]]; then
+              for f in PKGBUILD LICENSE .SRCINFO; do cmp "stage/$f" "aur/$f"; done
+              exit 0
+            fi
+            test "$(docker run --rm archlinux:base-devel vercmp "$current" "$previous")" = 1
+          fi
+          umask 022
+          cp stage/{PKGBUILD,LICENSE,.SRCINFO} aur/
+          cd aur
+          git add PKGBUILD .SRCINFO LICENSE
+          git -c user.name=riccardomarotti -c user.email=riccardomarotti@users.noreply.github.com commit -m "Update pi-roam-bin $(grep '^pkgver=' PKGBUILD)"
+          git push origin HEAD:master

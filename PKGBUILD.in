@@ -1,0 +1,33 @@
+# Maintainer: riccardomarotti
+pkgname=pi-roam-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Pi agent workspace and web server (official stable binaries)'
+arch=('x86_64')
+url='https://pi.dev/roam'
+license=('MIT' 'GPL-3.0-or-later WITH GCC-exception-3.1')
+depends=('glibc' 'gcc-libs' 'coreutils')
+optdepends=('npm: npm plugins' 'git: Git plugins' 'openssh: remote machines')
+provides=("pi-roam=${pkgver%.r*}")
+conflicts=('pi-roam')
+options=('!strip' '!debug')
+_base=https://dl.earendil.com/pi-roam/stable/files
+_roam=@ROAM@
+_node=@NODE@
+_env=@ENV@
+source=("$_base/$_roam" "$_base/$_node" "$_base/$_env" LICENSE)
+noextract=("$_roam" "$_node" "$_env")
+sha256sums=('@ROAMSUM@'
+            '@NODESUM@'
+            '@ENVSUM@'
+            '@LICENSE@')
+
+package() {
+    local root="$pkgdir/opt/pi-roam"
+    install -dm755 "$root"/{node,pi-env} "$pkgdir/usr/bin"
+    tar -xzf "$_roam" -C "$root"
+    tar -xzf "$_node" -C "$root/node"
+    tar -xzf "$_env" -C "$root/pi-env"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    ln -s /opt/pi-roam/bin/pi-roam "$pkgdir/usr/bin/pi-roam"
+}
