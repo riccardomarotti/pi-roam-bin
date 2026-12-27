@@ -1,6 +1,8 @@
-import hashlib, json, pathlib, re, sys, urllib.request
+import hashlib, json, pathlib, re, sys, subprocess
 base = "https://dl.earendil.com/pi-roam/stable"
-m = json.load(open(sys.argv[1]) if len(sys.argv)>1 else urllib.request.urlopen(base+"/manifest.json",timeout=30))
+m = json.load(open(sys.argv[1])) if len(sys.argv)>1 else json.loads(
+    subprocess.check_output(["curl", "-fsSL", "--retry", "3", "--max-time", "60", base+"/manifest.json"])
+)
 b = m["build"]
 v = m["piEnv"].removesuffix("-build."+b)
 if m["format"] != 2 or not re.fullmatch(r"[0-9]{12}", b) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",v):
