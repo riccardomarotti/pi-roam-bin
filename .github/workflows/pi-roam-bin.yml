@@ -24,11 +24,14 @@ jobs:
       - name: Check and build on Arch
         run: |
           docker run --rm -v "$PWD/stage:/pkg" -w /pkg archlinux:base-devel bash -euc '
-            pacman -Syu --noconfirm --needed base-devel
+            pacman -Syu --noconfirm --needed base-devel sudo
             useradd -m -U builder
+            echo "builder ALL=(root) NOPASSWD: /usr/bin/pacman" > /etc/sudoers.d/builder
+            chmod 0440 /etc/sudoers.d/builder
+            visudo -cf /etc/sudoers.d/builder
             chown builder:builder /pkg
             runuser -u builder -- makepkg --printsrcinfo > .SRCINFO
-            runuser -u builder -- makepkg --noconfirm
+            runuser -u builder -- makepkg --syncdeps --noconfirm
             source PKGBUILD
             root=pkg/pi-roam-bin/opt/pi-roam
             test "$(runuser -u builder -- "$root/bin/pi-roam" --version)" = "${pkgver%.r*}"
