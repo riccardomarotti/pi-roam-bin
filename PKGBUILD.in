@@ -1,7 +1,7 @@
 # Maintainer: riccardomarotti
 pkgname=pi-roam-bin
 pkgver=@VERSION@
-pkgrel=1
+pkgrel=@RELEASE@
 pkgdesc='Pi agent workspace and web server (official stable binaries)'
 arch=('x86_64')
 url='https://pi.dev/roam'

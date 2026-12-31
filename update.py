@@ -12,7 +12,31 @@ items = [p["pi-roam"],p["node"]["linux-x64"],p["piEnv"]["linux-x64"]]
 for i in items:
     if not re.fullmatch(r"[a-zA-Z0-9._+-]+\.tar\.gz",i["file"]) or not re.fullmatch("[a-f0-9]{64}",i["sha256"]):
         raise ValueError("Invalid archive metadata")
-s = pathlib.Path("PKGBUILD.in").read_text().replace("@VERSION@",v+".r"+b)
+if items[0]["file"] != f"pi-roam-{b}.tar.gz":
+    raise ValueError("Unexpected Pi Roam build filename")
+
+def version_tuple(version):
+    return tuple(map(int, version.split(".")))
+
+def package_version(version, build, previous):
+    if not previous.exists():
+        return version, 1
+    old = previous.read_text()
+    old_version, legacy = re.search(r"^pkgver=(\d+\.\d+\.\d+)(?:\.r(\d{12}))?$", old, re.M).groups()
+    old_build = re.search(r"^_roam=pi-roam-(\d{12})\.tar\.gz$", old, re.M)[1]
+    old_rel = int(re.search(r"^pkgrel=(\d+)$", old, re.M)[1])
+    if version_tuple(version) > version_tuple(old_version):
+        return version, 1
+    if version != old_version or build < old_build:
+        raise ValueError("Refusing upstream downgrade")
+    if legacy:
+        # Keep the existing pkgver until the next upstream version.
+        version += ".r" + legacy
+    return version, old_rel + int(build > old_build)
+
+version, release = package_version(v, b, pathlib.Path("aur/PKGBUILD"))
+s = pathlib.Path("PKGBUILD.in").read_text().replace("@VERSION@", version)
+s = s.replace("@RELEASE@", str(release))
 for key,i in zip(["ROAM","NODE","ENV"],items):
     s = s.replace("@"+key+"@",i["file"]).replace("@"+key+"SUM@",i["sha256"])
 pathlib.Path("PKGBUILD").write_text(s.replace("@LICENSE@",hashlib.sha256(pathlib.Path("LICENSE").read_bytes()).hexdigest()))
